@@ -363,7 +363,6 @@ export async function generatePrescriptionPdf(data: PrescriptionPdfData, mode: P
       [L("plabel_place", "स्थान"), data.place], [L("plabel_mobile", "मोबाइल"), data.mobile],
       ["लग्न", data.lagna || ""], ["चन्द्र राशि", data.moonSign || ""],
       ["नक्षत्र", data.nakshatra || ""], [L("plabel_date", "दिनांक"), data.date],
-      [L("plabel_astrologer", "ज्योतिषी"), data.astrologer], ["", ""],
     ];
     const rowH = 5.5, lw = 25, vw = CW / 2 - lw;
     for (let i = 0; i < pairs.length; i += 2) {
