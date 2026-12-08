@@ -65,8 +65,7 @@ export function BirthChildKundali({ onBack }: { onBack: () => void }) {
 
   const buildBlocks = async (): Promise<ReportBlock[]> => {
     if (!data) return [];
-    const d1 = await svgToPng(data.chart);
-    const d9 = await svgToPng(data.navamsa);
+    const [d1, d9] = await Promise.all([svgToPng(data.chart), svgToPng(data.navamsa)]);
     const blocks: ReportBlock[] = [
       { type: "heading", text: "जन्म विवरण" },
       { type: "kv", rows: [
@@ -111,7 +110,7 @@ export function BirthChildKundali({ onBack }: { onBack: () => void }) {
     if (!data || pdfBusy) return;
     setPdfBusy(mode);
     try {
-      const blob = await generateReportPdf({ brandTitle: ASTRO, brandSub: "बाल जन्म कुंडली रिपोर्ट", title: "बाल जन्म कुंडली", footer: FOOTER, blocks: await buildBlocks() });
+      const blob = await generateReportPdf({ brandTitle: ASTRO, brandSub: "बाल जन्म कुंडली रिपोर्ट", title: "बाल जन्म कुंडली", footer: FOOTER, preparedFor: c.name, blocks: await buildBlocks() });
       if (mode === "pdf") downloadBlob(blob, fileName());
       else { const r = await shareOrDownloadPdf(blob, fileName()); if (r === "downloaded") alert("शेयर इस डिवाइस पर समर्थित नहीं — PDF डाउनलोड कर दी गई।"); }
     } catch (e) { alert("PDF नहीं बन सकी: " + (e instanceof Error ? e.message : String(e))); }
