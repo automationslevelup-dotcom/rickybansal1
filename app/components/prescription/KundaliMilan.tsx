@@ -56,8 +56,7 @@ export function KundaliMilan({ onBack }: { onBack: () => void }) {
     if (!result || pdfBusy) return;
     setPdfBusy(mode);
     try {
-      const boyPng = await svgToPng(result.boy.chart);
-      const girlPng = await svgToPng(result.girl.chart);
+      const [boyPng, girlPng] = await Promise.all([svgToPng(result.boy.chart), svgToPng(result.girl.chart)]);
       const blocks: ReportBlock[] = [
         { type: "heading", text: "जन्म विवरण" },
         { type: "kv", cols: 2, rows: [
@@ -75,7 +74,7 @@ export function KundaliMilan({ onBack }: { onBack: () => void }) {
       ];
       if (remedies.length) blocks.push({ type: "heading", text: "उपाय" }, { type: "list", items: remedies });
       blocks.push({ type: "note", text: "यह पारंपरिक अष्टकूट गुण मिलान है — केवल मार्गदर्शन हेतु; अंतिम निर्णय ज्योतिषी के विवेक पर।" });
-      const blob = await generateReportPdf({ brandTitle: ASTRO, brandSub: "कुंडली मिलान रिपोर्ट", title: "कुंडली मिलान", footer: FOOTER, blocks });
+      const blob = await generateReportPdf({ brandTitle: ASTRO, brandSub: "कुंडली मिलान रिपोर्ट", title: "कुंडली मिलान", footer: FOOTER, preparedFor: `${boy.name} & ${girl.name}`, blocks });
       if (mode === "pdf") downloadBlob(blob, fileName());
       else { const r = await shareOrDownloadPdf(blob, fileName()); if (r === "downloaded") alert("शेयर इस डिवाइस पर समर्थित नहीं — PDF डाउनलोड कर दी गई।"); }
     } catch (e) { alert("PDF नहीं बन सकी: " + (e instanceof Error ? e.message : String(e))); }
