@@ -77,18 +77,18 @@ type LabelFn = (key: string, fallback: string) => string;
 function Letterhead({ L }: { L: LabelFn }) {
   void L;
   return (
-    <div className="mx-auto w-full max-w-[1120px] overflow-hidden bg-white" style={{ aspectRatio: "1055 / 314" }}>
+    <div className="w-full max-w-none overflow-hidden bg-white" style={{ aspectRatio: "1055 / 314" }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/prescription/letterhead-vda.jpg" alt="तथास्तु ज्योतिषालय letterhead" className="block h-full w-full object-cover object-top" />
+      <img src="/prescription/letterhead-vda.jpg" alt="Letterhead" className="block h-full w-full object-fill object-top" />
     </div>
   );
 }
 function Footer({ L }: { L: LabelFn }) {
   void L;
   return (
-    <div className="mx-auto w-full max-w-[1120px] overflow-hidden bg-white" style={{ aspectRatio: "1055 / 236" }}>
+    <div className="w-full max-w-none overflow-hidden bg-white" style={{ aspectRatio: "1055 / 236" }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/prescription/letterhead-vda.jpg" alt="तथास्तु ज्योतिषालय services, contact and QR code" className="block h-full w-full object-cover object-bottom" />
+      <img src="/prescription/letterhead-vda.jpg" alt="Letterhead footer" className="block h-full w-full object-fill object-bottom" />
     </div>
   );
 }
@@ -460,7 +460,6 @@ export function PrescriptionPad() {
         plabel_birth: L("plabel_birth", "जन्म"),
         plabel_place: L("plabel_place", "स्थान"),
         plabel_date: L("plabel_date", "दिनांक"),
-        plabel_astrologer: L("plabel_astrologer", "ज्योतिषी"),
         label_mahadasha: L("label_mahadasha", "महादशा"),
         label_antardasha: L("label_antardasha", "अन्तर्दशा"),
         label_pratyantar: L("label_pratyantar", "प्र० दशा"),
@@ -706,7 +705,7 @@ export function PrescriptionPad() {
               <datalist id="rx-cities">{CITIES.map((c) => <option key={c.name} value={c.name} />)}</datalist>
             </div>
           </div>
-          <p className="mt-2 text-[11px] text-ink/50">दिनांक: {fmtDMY(ymdLocal(now))} · समय: {String(now.getHours()).padStart(2,"0")}:{String(now.getMinutes()).padStart(2,"0")} · ज्योतिषी: <b>{astrologer}</b></p>
+          <p className="mt-2 text-[11px] text-ink/50">दिनांक: {fmtDMY(ymdLocal(now))} · समय: {String(now.getHours()).padStart(2,"0")}:{String(now.getMinutes()).padStart(2,"0")}</p>
 
           {/* ══ KUNDALI + GOCHAR side by side, then chart selector, then dasha fields ══ */}
 
@@ -1066,7 +1065,7 @@ export function PrescriptionPad() {
               <div className="grid grid-cols-3 gap-x-4 gap-y-1">
                 <p><b>ग्राहक:</b> {patientName}</p><p><b>मोबाइल:</b> {mobile}</p><p><b>लिंग:</b> {gender}</p>
                 <p><b>जन्म तिथि:</b> {fmtDMY(dob)}</p><p><b>समय:</b> {tob}</p><p><b>स्थान:</b> {place}</p>
-                <p><b>दिनांक:</b> {fmtDMY(ymdLocal(now))}</p><p className="col-span-2"><b>ज्योतिषी:</b> {astrologer}</p>
+                <p><b>दिनांक:</b> {fmtDMY(ymdLocal(now))}</p>
               </div>
               <div className="mt-3 grid grid-cols-[1.1fr,1fr] gap-4">
                 <div>
