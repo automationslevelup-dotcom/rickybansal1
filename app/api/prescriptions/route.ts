@@ -61,7 +61,11 @@ export async function POST(req: Request) {
     await addConsultation(c);
   } catch (err) {
     console.error("[api/prescriptions] save failed:", err);
-    return NextResponse.json({ error: "Could not save consultation", detail: err instanceof Error ? err.message : "Unknown database error" }, { status: 500 });
+    const detail = err instanceof Error ? err.message : "Unknown database error";
+    const tlsHint = /SSL alert number 80|tlsv1 alert internal error|TLS handshake/i.test(detail)
+      ? " MongoDB TLS handshake failed. Check that MONGODB_URI is the current Atlas Driver connection string, the Atlas cluster is running, the database user/password are correct (URL-encode special characters), and the Vercel deployment's outbound network can reach the cluster. Do not enable insecure TLS in production."
+      : "";
+    return NextResponse.json({ error: "Could not save consultation", detail: `${detail}${tlsHint}` }, { status: 500 });
   }
   return NextResponse.json({ ok: true, id: c.id });
 }
