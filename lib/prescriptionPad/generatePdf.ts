@@ -23,18 +23,14 @@ import { drawCoverPage } from "./coverPage";
 export { preloadPdfAssets } from "./pdfUtil";
 import {
   PAGE,
+  CONTENT,
+  BANNER,
   ABOUT_PAGE,
   CALIBRATION,
-  PATIENT_BOX,
-  PATIENT_BLOCK,
-  BOX_STYLE,
-  KUNDALI_TITLE,
-  KUNDALI_BOX,
   KUNDALI_GRID,
   KUNDALI_PLANET,
   KUNDALI_HOUSE_NUMBER,
   HOUSE_CENTERS,
-  DASHA_PANEL,
   DASHA_ORDER,
   SIGNATURE,
   ANUSHTHAN_PRINT_LIMIT,
@@ -54,6 +50,13 @@ import {
 } from "./config";
 
 const mm = (v: number) => v * MM_TO_PT;
+const T_MAROON = { r: 0.5, g: 0.07, b: 0.11 };
+const T_HEAD = { r: 0.5, g: 0.07, b: 0.11 };
+const T_BORDER = { r: 0.8, g: 0.68, b: 0.42 };
+const T_ROW_A = { r: 1, g: 0.975, b: 0.9 };
+const T_ROW_B = { r: 0.99, g: 0.93, b: 0.8 };
+const T_LABEL = { r: 1, g: 0.93, b: 0.72 };
+const T_CURRENT = { r: 0.98, g: 0.84, b: 0.8 };
 
 export type PdfPlanet = { name: string; abbr: string; house: number; degree: number; retro?: boolean };
 export type PdfRemedyRow = { planet: string; remedyLines: string[]; notes: string };
@@ -69,7 +72,21 @@ export interface SelectedGemstonePayload {
   quality?: string;
 }
 
+export type PdfPlanetRow = { name: string; sign: string; degree: string; nakshatra: string; house: number | string };
+export type PdfChart = { title: string; ascSign: number; planets: PdfPlanet[] };
+export type PdfDashaRow = { lord: string; from: string; to: string; years: number; current: boolean };
+
 export interface PrescriptionPdfData {
+  /** Lagna / Moon sign / nakshatra shown in the client-details table. */
+  lagna?: string;
+  moonSign?: string;
+  nakshatra?: string;
+  /** Planetary positions table (Ascendant row first). */
+  planetTable?: PdfPlanetRow[];
+  /** Charts drawn two per row: D1, D9, then any extra vargas the astrologer ticked. */
+  charts?: PdfChart[];
+  /** Full Vimshottari Mahadasha table. */
+  dashaTable?: PdfDashaRow[];
   patientName: string;
   mobile: string;
   gender: string;
@@ -135,38 +152,6 @@ function drawTextFit(
   drawText(page, font, text, xMm, yMm, mode, { size: m.fitSize(text, maxWidthMm, maxSize, minSize), color });
 }
 
-type Rgb = { r: number; g: number; b: number };
-
-/** Rectangle by top-left mm. */
-function rectMm(page: PDFPage, xMm: number, yTopMm: number, wMm: number, hMm: number, mode: PdfMode, fill?: Rgb, border?: Rgb, borderWidth = 0.6) {
-  const p = pt(xMm, yTopMm + hMm, mode);
-  page.drawRectangle({
-    x: p.x, y: p.y, width: mm(wMm), height: mm(hMm),
-    color: fill ? rgb(fill.r, fill.g, fill.b) : undefined,
-    borderColor: border ? rgb(border.r, border.g, border.b) : undefined,
-    borderWidth: border ? borderWidth : 0,
-  });
-}
-
-function lineMm(page: PDFPage, x1: number, y1: number, x2: number, y2: number, mode: PdfMode, color: Rgb, thickness: number) {
-  page.drawLine({ start: pt(x1, y1, mode), end: pt(x2, y2, mode), thickness, color: rgb(color.r, color.g, color.b) });
-}
-
-/** Wrap into at most `maxLines`, shrinking the font from maxSize→minSize first; last line gets "…" if still too long. */
-function fitLines(m: Measure, text: string, widthMm: number, maxSize: number, minSize: number, maxLines: number) {
-  let size = maxSize;
-  let lines = m.wrap(text, widthMm, size);
-  while (lines.length > maxLines && size > minSize) {
-    size -= 0.5;
-    lines = m.wrap(text, widthMm, size);
-  }
-  if (lines.length > maxLines) {
-    lines = lines.slice(0, maxLines);
-    lines[maxLines - 1] = lines[maxLines - 1].replace(/\s*\S{0,2}$/, "") + "…";
-  }
-  return { size, lines };
-}
-
 export async function generatePrescriptionPdf(data: PrescriptionPdfData, mode: PdfMode): Promise<Blob> {
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
@@ -202,118 +187,13 @@ export async function generatePrescriptionPdf(data: PrescriptionPdfData, mode: P
 
   const L = (key: string, fallback: string) => data.labels?.[key] ?? fallback;
 
-  // ---- patient details box ----
-  {
-    const B = PATIENT_BOX, PB = PATIENT_BLOCK;
-    rectMm(page, B.xMm, B.yMm, B.widthMm, B.heightMm, mode, BOX_STYLE.fillColor, BOX_STYLE.borderColor, BOX_STYLE.borderWidth);
-    const left: [string, string][] = [
-      [`${L("plabel_name", "नाम")}:`, data.patientName],
-      [`${L("plabel_birth", "जन्म")}:`, `${data.dob} ${data.tob}`.trim()],
-      [`${L("plabel_place", "स्थान")}:`, data.place],
-      [`${L("plabel_astrologer", "ज्योतिषी")}:`, data.astrologer],
-    ];
-    const right: [string, string][] = [
-      [`${L("plabel_mobile", "मोबाइल")}:`, data.mobile],
-      [`${L("plabel_gender", "लिंग")}:`, data.gender],
-      [`${L("plabel_date", "दिनांक")}:`, data.date],
-    ];
-    const colW = PB.colGapMm - PB.padXMm * 2;
-    left.forEach(([label, val], i) =>
-      drawTextFit(page, font, m, `${label} ${val}`, B.xMm + PB.padXMm, B.yMm + PB.firstLineMm + i * PB.lineHeightMm, colW, mode, PB.fontSize, 6.5));
-    right.forEach(([label, val], i) =>
-      drawTextFit(page, font, m, `${label} ${val}`, B.xMm + PB.colGapMm + PB.padXMm, B.yMm + PB.firstLineMm + i * PB.lineHeightMm, colW, mode, PB.fontSize, 6.5));
-    // thin divider between the two columns
-    lineMm(page, B.xMm + PB.colGapMm, B.yMm + 3, B.xMm + PB.colGapMm, B.yMm + B.heightMm - 3, mode, BOX_STYLE.borderColor, 0.3);
-  }
-
-  // ---- Lagna Kundali: complete square box + North-Indian grid + rashi numbers + planets ----
-  {
-    const K = KUNDALI_BOX, G = KUNDALI_GRID;
-    drawBanner(page, font, `${L("heading_kundali", "लग्न कुण्डली")} (D1)`, KUNDALI_TITLE.xMm, KUNDALI_TITLE.yMm, K.widthMm, {
-      dxMm: mode === "print" ? CALIBRATION.offsetXMm : 0, dyMm: mode === "print" ? CALIBRATION.offsetYMm : 0, fontSize: KUNDALI_TITLE.fontSize,
-    });
-    rectMm(page, K.xMm, K.yMm, K.widthMm, K.heightMm, mode, G.fillColor);
-    const x0 = K.xMm, y0 = K.yMm, x1 = K.xMm + K.widthMm, y1 = K.yMm + K.heightMm;
-    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
-    // inner lines: two diagonals + the diamond joining the edge mid-points
-    lineMm(page, x0, y0, x1, y1, mode, G.lineColor, G.innerWidth);
-    lineMm(page, x1, y0, x0, y1, mode, G.lineColor, G.innerWidth);
-    lineMm(page, mx, y0, x0, my, mode, G.lineColor, G.innerWidth);
-    lineMm(page, x0, my, mx, y1, mode, G.lineColor, G.innerWidth);
-    lineMm(page, mx, y1, x1, my, mode, G.lineColor, G.innerWidth);
-    lineMm(page, x1, my, mx, y0, mode, G.lineColor, G.innerWidth);
-    // outer square border (drawn last so it is crisp and complete on all four sides)
-    rectMm(page, x0, y0, K.widthMm, K.heightMm, mode, undefined, G.lineColor, G.outerWidth);
-
-    // Rashi numbers — same rule as the on-screen chart: house 1 = Lagna's own rashi number.
-    const HN = KUNDALI_HOUSE_NUMBER;
-    const ascRashi = data.ascRashi ?? 0;
-    for (let h = 1; h <= 12; h++) {
-      const [fx, fy] = HOUSE_CENTERS[h];
-      const cxMm = K.xMm + fx * K.widthMm;
-      const cyMm = K.yMm + fy * K.heightMm;
-      const label = String(((ascRashi + (h - 1)) % 12) + 1);
-      const wMm = m.mm(label, HN.fontSize);
-      drawText(page, font, label, cxMm - wMm / 2, cyMm + (HN.dyMm[h] ?? -5), mode, { size: HN.fontSize, color: HN.color });
-    }
-    const planetSize = KUNDALI_PLANET.fontSize;
-    const byHouse: Record<number, PdfPlanet[]> = {};
-    for (const p of data.planets) (byHouse[p.house] ||= []).push(p);
-    for (let h = 1; h <= 12; h++) {
-      const arr = byHouse[h];
-      if (!arr || arr.length === 0) continue;
-      const [fx, fy] = HOUSE_CENTERS[h];
-      const cxMm = K.xMm + fx * K.widthMm;
-      const cyMm = K.yMm + fy * K.heightMm;
-      const startYMm = cyMm - ((arr.length - 1) * KUNDALI_PLANET.lineMm) / 2;
-      arr.forEach((p, i) => {
-        const label = `${p.abbr} ${p.degree}°`;
-        const wMm = m.mm(label, planetSize);
-        const color = PLANET_COLORS[p.name] ?? DEFAULT_TEXT_COLOR;
-        drawText(page, font, label, cxMm - wMm / 2, startYMm + i * KUNDALI_PLANET.lineMm, mode, { size: planetSize, color });
-        if (p.retro) {
-          drawText(page, font, "वक्री", cxMm - wMm / 2 + wMm + 0.3, startYMm + i * KUNDALI_PLANET.lineMm - 1.8, mode, { size: planetSize * 0.5, color });
-        }
-      });
-    }
-  }
-
-  // ---- dasha / dosha / yog panel: 5 bordered rows (label | value), long values wrap ----
-  {
-    const D = DASHA_PANEL;
-    drawBanner(page, font, L("heading_dasha", "दशा विवरण"), D.xMm, D.titleYMm, D.widthMm, {
-      dxMm: mode === "print" ? CALIBRATION.offsetXMm : 0, dyMm: mode === "print" ? CALIBRATION.offsetYMm : 0, fontSize: D.titleFontSize,
-    });
-    const rowH = D.heightMm / DASHA_ORDER.length;
-    const labels: Record<(typeof DASHA_ORDER)[number], string> = {
-      mahadasha: L("label_mahadasha", "महादशा"),
-      antardasha: L("label_antardasha", "अन्तर्दशा"),
-      pratyantar: L("label_pratyantar", "प्र० दशा"),
-      dosha: L("label_dosha", "दोष"),
-      yog: L("label_yog", "योग"),
-    };
-    const valueW = D.widthMm - D.labelWidthMm - D.cellPadMm * 2;
-    DASHA_ORDER.forEach((key, i) => {
-      const top = D.yMm + i * rowH;
-      rectMm(page, D.xMm, top, D.labelWidthMm, rowH, mode, D.labelFill, BOX_STYLE.borderColor, 0.6);
-      rectMm(page, D.xMm + D.labelWidthMm, top, D.widthMm - D.labelWidthMm, rowH, mode, D.valueFill, BOX_STYLE.borderColor, 0.6);
-      drawTextFit(page, font, m, labels[key], D.xMm + D.cellPadMm, top + rowH / 2 + 1.6, D.labelWidthMm - D.cellPadMm * 2, mode, D.labelFontSize, 7, SECTION_HEADING_COLOR);
-      const val = (data[key] || "").trim();
-      if (!val) return;
-      const { size, lines } = fitLines(m, val, valueW, D.valueFontSize, D.valueMinFontSize, D.maxValueLines);
-      const blockH = lines.length * D.lineHeightMm;
-      const firstY = top + (rowH - blockH) / 2 + D.lineHeightMm * 0.78;
-      lines.forEach((ln, li) => drawText(page, font, ln, D.xMm + D.labelWidthMm + D.cellPadMm, firstY + li * D.lineHeightMm, mode, { size }));
-    });
-  }
-
   // ---- flowing content area: Anushthan / Remedies / Gemstones, in the admin
   //      order (data.sections), each skipped when disabled. A single cursor
   //      advances by the ACTUAL height drawn, so sections never overlap and a
   //      full page starts a fresh sheet before drawing (never mid-block). ----
   const rb = REMEDY_BLOCK;
   type Cursor = { page: PDFPage; yMm: number; pageIndex: number };
-  const cursor: Cursor = { page, yMm: rb.startYMm, pageIndex: 0 };
+  const cursor: Cursor = { page, yMm: CONTENT.topMm, pageIndex: 0 };
 
   const bottomLimitFor = (pageIndex: number) => (pageIndex === 0 ? rb.bottomLimitMm : rb.continuationBottomMm);
 
@@ -321,7 +201,7 @@ export async function generatePrescriptionPdf(data: PrescriptionPdfData, mode: P
   const ensureSpace = (neededMm: number) => {
     if (cursor.yMm + neededMm <= bottomLimitFor(cursor.pageIndex)) return;
     cursor.page = newPage(); // continuation page — same letterhead
-    cursor.yMm = rb.continuationTopMm;
+    cursor.yMm = CONTENT.topMm;
     cursor.pageIndex += 1;
   };
 
@@ -346,10 +226,12 @@ export async function generatePrescriptionPdf(data: PrescriptionPdfData, mode: P
   /** keepWithMm = height of the content that must stay on the same page as the banner. */
   const drawSectionBanner = (title: string, keepWithMm = rb.lineHeightMm * 2) => {
     ensureSpace(AFTER_BANNER + keepWithMm);
-    drawBanner(cursor.page, font, title, rb.startXMm, cursor.yMm - BANNER_TOP_OFFSET, rb.widthMm, {
+    // never let the banner climb into the letterhead header when a section starts a fresh page
+    const top = Math.max(cursor.yMm - BANNER_TOP_OFFSET, CONTENT.topMm);
+    drawBanner(cursor.page, font, title, rb.startXMm, top, rb.widthMm, {
       dxMm: mode === "print" ? CALIBRATION.offsetXMm : 0, dyMm: mode === "print" ? CALIBRATION.offsetYMm : 0,
     });
-    cursor.yMm += AFTER_BANNER;
+    cursor.yMm += AFTER_BANNER + (top - (cursor.yMm - BANNER_TOP_OFFSET));
   };
   const drawSectionTitle = drawSectionBanner;
   const blockHeightOf = (row: PdfRemedyRow) => {
@@ -444,6 +326,167 @@ export async function generatePrescriptionPdf(data: PrescriptionPdfData, mode: P
     });
     cursor.yMm += T.afterGapMm; // 5–8mm clear space before the next section (gemstones)
   };
+
+  // ======================= REPORT BODY (same layout as the approved sample) =======================
+  // client details → planetary positions → dasha summary → charts (D1, D9, …) → Vimshottari table,
+  // then the admin-ordered sections below. Everything flows on one cursor, so nothing overlaps.
+  const CW = rb.widthMm;
+  const maroon = T_MAROON;
+  const topBanner = (title: string, keepWithMm = 20) => {
+    ensureSpace(BANNER.heightMm + keepWithMm);
+    drawBanner(cursor.page, font, title, rb.startXMm, cursor.yMm, CW, {
+      dxMm: mode === "print" ? CALIBRATION.offsetXMm : 0, dyMm: mode === "print" ? CALIBRATION.offsetYMm : 0,
+    });
+    cursor.yMm += BANNER.heightMm + 2.5;
+  };
+  const cell = (x: number, top: number, w: number, h: number, text: string, o: { fill?: C; color?: C; size?: number; head?: boolean } = {}) => {
+    fillRect(cursor.page, x, top, w, h, o.fill, T_BORDER);
+    if (text) drawTextFit(cursor.page, font, m, text, x + 1.8, top + h - 1.9, w - 3.6, mode, o.size ?? 9, 6, o.color);
+  };
+
+  // ---- 1. client details (2 label/value pairs per row) ----
+  {
+    topBanner(L("heading_client", "ग्राहक विवरण"), 24);
+    const pairs: [string, string][] = [
+      [L("plabel_name", "नाम"), data.patientName], [L("plabel_gender", "लिंग"), data.gender],
+      [L("plabel_birth", "जन्म"), data.dob], ["जन्म समय", data.tob],
+      [L("plabel_place", "स्थान"), data.place], [L("plabel_mobile", "मोबाइल"), data.mobile],
+      ["लग्न", data.lagna || ""], ["चन्द्र राशि", data.moonSign || ""],
+      ["नक्षत्र", data.nakshatra || ""], [L("plabel_date", "दिनांक"), data.date],
+      [L("plabel_astrologer", "ज्योतिषी"), data.astrologer], ["", ""],
+    ];
+    const rowH = 6.2, lw = 25, vw = CW / 2 - lw;
+    for (let i = 0; i < pairs.length; i += 2) {
+      const top = cursor.yMm;
+      ensureSpace(rowH);
+      for (let c = 0; c < 2; c++) {
+        const [k, v] = pairs[i + c];
+        const x = rb.startXMm + c * (lw + vw);
+        if (!k) { cell(x, cursor.yMm, lw + vw, rowH, "", { fill: T_ROW_A }); continue; }
+        cell(x, cursor.yMm, lw, rowH, k, { fill: T_LABEL, color: maroon, size: 8.5 });
+        cell(x + lw, cursor.yMm, vw, rowH, v, { fill: i % 4 ? T_ROW_B : T_ROW_A });
+      }
+      cursor.yMm = top + rowH;
+    }
+    cursor.yMm += 4;
+  }
+
+  // ---- 2. planetary positions table ----
+  if (data.planetTable && data.planetTable.length) {
+    topBanner(L("heading_planets", "ग्रह स्थिति"), 14);
+    const widths = [CW * 0.2, CW * 0.2, CW * 0.18, CW * 0.28, CW * 0.14];
+    const head = ["ग्रह", "राशि", "अंश", "नक्षत्र (पाद)", "भाव"];
+    const rowH = 5.6;
+    const drawHead = () => {
+      let x = rb.startXMm;
+      head.forEach((h, i) => { cell(x, cursor.yMm, widths[i], rowH + 0.6, h, { fill: T_HEAD, color: { r: 1, g: 1, b: 1 }, size: 8.5 }); x += widths[i]; });
+      cursor.yMm += rowH + 0.6;
+    };
+    ensureSpace(rowH * 3);
+    drawHead();
+    data.planetTable.forEach((r, ri) => {
+      if (cursor.yMm + rowH > bottomLimitFor(cursor.pageIndex)) { ensureSpace(1e4); drawHead(); }
+      let x = rb.startXMm;
+      [r.name, r.sign, r.degree, r.nakshatra, String(r.house)].forEach((v, i) => {
+        cell(x, cursor.yMm, widths[i], rowH, v, { fill: ri % 2 ? T_ROW_B : T_ROW_A, size: 8.5, color: i === 0 ? (PLANET_COLORS[r.name] ?? undefined) : undefined });
+        x += widths[i];
+      });
+      cursor.yMm += rowH;
+    });
+    cursor.yMm += 4;
+  }
+
+  // ---- 3. dasha / dosha / yog summary (editable fields) ----
+  {
+    const items = DASHA_ORDER.map((k) => [
+      ({ mahadasha: L("label_mahadasha", "महादशा"), antardasha: L("label_antardasha", "अन्तर्दशा"), pratyantar: L("label_pratyantar", "प्र० दशा"), dosha: L("label_dosha", "दोष"), yog: L("label_yog", "योग") } as Record<string, string>)[k],
+      (data[k] || "").trim(),
+    ] as [string, string]).filter(([, v]) => v);
+    if (items.length) {
+      topBanner(L("heading_dasha", "दशा विवरण"), 14);
+      const rowH = 6.2, lw = 32;
+      items.forEach(([k, v], i) => {
+        ensureSpace(rowH);
+        cell(rb.startXMm, cursor.yMm, lw, rowH, k, { fill: T_LABEL, color: maroon, size: 9 });
+        cell(rb.startXMm + lw, cursor.yMm, CW - lw, rowH, v, { fill: i % 2 ? T_ROW_B : T_ROW_A });
+        cursor.yMm += rowH;
+      });
+      cursor.yMm += 4;
+    }
+  }
+
+  // ---- 4. charts: two per row, native vector North-Indian diamonds ----
+  const drawChart = (pg: PDFPage, xMm: number, topMm: number, sizeMm: number, ascSign: number, planets: PdfPlanet[]) => {
+    const G = KUNDALI_GRID, HN = KUNDALI_HOUSE_NUMBER, k = sizeMm / 64;
+    const x0 = xMm, y0 = topMm, x1 = xMm + sizeMm, y1 = topMm + sizeMm, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+    const ln = (a: number, b: number, c: number, d: number, w: number) => pg.drawLine({ start: pt(a, b, mode), end: pt(c, d, mode), thickness: w, color: rgb(G.lineColor.r, G.lineColor.g, G.lineColor.b) });
+    const bx = pt(x0, y1, mode);
+    pg.drawRectangle({ x: bx.x, y: bx.y, width: mm(sizeMm), height: mm(sizeMm), color: rgb(G.fillColor.r, G.fillColor.g, G.fillColor.b) });
+    ln(x0, y0, x1, y1, G.innerWidth); ln(x1, y0, x0, y1, G.innerWidth);
+    ln(mx, y0, x0, my, G.innerWidth); ln(x0, my, mx, y1, G.innerWidth); ln(mx, y1, x1, my, G.innerWidth); ln(x1, my, mx, y0, G.innerWidth);
+    pg.drawRectangle({ x: bx.x, y: bx.y, width: mm(sizeMm), height: mm(sizeMm), borderColor: rgb(G.lineColor.r, G.lineColor.g, G.lineColor.b), borderWidth: G.outerWidth });
+    const byHouse: Record<number, PdfPlanet[]> = {};
+    for (const p of planets) (byHouse[p.house] ||= []).push(p);
+    const ps = KUNDALI_PLANET.fontSize * Math.min(1.15, k), lineMm = KUNDALI_PLANET.lineMm * Math.min(1.15, k);
+    for (let h = 1; h <= 12; h++) {
+      const [fx, fy] = HOUSE_CENTERS[h];
+      const cx = x0 + fx * sizeMm, cy = y0 + fy * sizeMm;
+      const label = String(((ascSign + (h - 1)) % 12) + 1);
+      const lw = m.mm(label, HN.fontSize);
+      drawText(pg, font, label, cx - lw / 2, cy + (HN.dyMm[h] ?? -5) * k, mode, { size: HN.fontSize, color: HN.color });
+      const arr = byHouse[h];
+      if (!arr?.length) continue;
+      const startY = cy - ((arr.length - 1) * lineMm) / 2;
+      arr.forEach((p, i) => {
+        const t = `${p.abbr} ${p.degree}°`;
+        const w = m.mm(t, ps);
+        const color = PLANET_COLORS[p.name] ?? DEFAULT_TEXT_COLOR;
+        drawText(pg, font, t, cx - w / 2, startY + i * lineMm, mode, { size: ps, color });
+        if (p.retro) drawText(pg, font, "वक्री", cx - w / 2 + w + 0.3, startY + i * lineMm - 1.8, mode, { size: ps * 0.5, color });
+      });
+    }
+  };
+  const charts = data.charts && data.charts.length ? data.charts : (data.planets.length ? [{ title: `${L("heading_kundali", "लग्न कुण्डली")} (D1)`, ascSign: data.ascRashi ?? 0, planets: data.planets }] : []);
+  {
+    const size = 78, gap = CW - size * 2;
+    for (let i = 0; i < charts.length; i += 2) {
+      ensureSpace(size + 8);
+      const top = cursor.yMm;
+      for (let c = 0; c < 2; c++) {
+        const ch = charts[i + c];
+        if (!ch) continue;
+        const x = rb.startXMm + c * (size + gap);
+        drawTextFit(cursor.page, font, m, ch.title, x + size / 2 - m.mm(ch.title, 9.5) / 2, top + 3.6, size, mode, 9.5, 7, maroon);
+        drawChart(cursor.page, x, top + 6, size, ch.ascSign, ch.planets);
+      }
+      cursor.yMm = top + 6 + size + 5;
+    }
+  }
+
+  // ---- 5. Vimshottari dasha table ----
+  if (data.dashaTable && data.dashaTable.length) {
+    topBanner(L("heading_vimshottari", "विम्शोत्तरी दशा"), 14);
+    const widths = [CW * 0.28, CW * 0.25, CW * 0.25, CW * 0.22];
+    const rowH = 5.6;
+    const drawHead = () => {
+      let x = rb.startXMm;
+      ["महादशा", "से", "तक", "वर्ष"].forEach((h, i) => { cell(x, cursor.yMm, widths[i], rowH + 0.6, h, { fill: T_HEAD, color: { r: 1, g: 1, b: 1 }, size: 8.5 }); x += widths[i]; });
+      cursor.yMm += rowH + 0.6;
+    };
+    ensureSpace(rowH * 3);
+    drawHead();
+    data.dashaTable.forEach((r, ri) => {
+      if (cursor.yMm + rowH > bottomLimitFor(cursor.pageIndex)) { ensureSpace(1e4); drawHead(); }
+      let x = rb.startXMm;
+      const fill = r.current ? T_CURRENT : ri % 2 ? T_ROW_B : T_ROW_A;
+      [r.lord, r.from, r.to, `${r.years}${r.current ? " (चल रही)" : ""}`].forEach((v, i) => {
+        cell(x, cursor.yMm, widths[i], rowH, v, { fill, size: 8.5, color: r.current ? maroon : undefined });
+        x += widths[i];
+      });
+      cursor.yMm += rowH;
+    });
+    cursor.yMm += 4;
+  }
 
   const defaultSections: PdfSection[] = [
     { id: "anushthan", title: "अनुष्ठान", enabled: true },
