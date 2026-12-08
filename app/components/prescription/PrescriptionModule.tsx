@@ -11,6 +11,7 @@ import { KundaliMilan } from "./KundaliMilan";
 import { BirthChildKundali } from "./BirthChildKundali";
 import { VargaCharts, PDF_ALWAYS } from "./VargaCharts";
 import type { VargaCode } from "@/lib/varga";
+import { buildVargaChart } from "@/lib/vargaChart";
 
 /* ---------------- types ---------------- */
 type Rem = { id: string; planet: string; title: string; enabled?: boolean };
@@ -69,25 +70,25 @@ function parseDMY(str: string): string {
    Every line is admin-editable via the padLabels collection (resolver `L`). */
 type LabelFn = (key: string, fallback: string) => string;
 
-/* The letterhead artwork is 1448×2048. Header = its top 345px (logo, web/e-mail, title —
-   no blank space below), footer = its bottom 322px (CONSULTANT services, QR, call strip).
+/* The letterhead artwork is 1055×1491. Header = its top 314px (logo, name, phone / e-mail / social strip),
+   footer = its bottom 236px (services strip + tagline).
    Both are cropped with exact aspect ratios, so the complete header and the complete
    footer + services + QR are always visible, on phones and desktops alike. */
 function Letterhead({ L }: { L: LabelFn }) {
   void L;
   return (
-    <div className="mx-auto w-full max-w-[1120px] overflow-hidden bg-white" style={{ aspectRatio: "1448 / 345" }}>
+    <div className="mx-auto w-full max-w-[1120px] overflow-hidden bg-white" style={{ aspectRatio: "1055 / 314" }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/prescription/pad-template.jpeg" alt="तथास्तु ज्योतिषालय letterhead" className="block h-full w-full object-cover object-top" />
+      <img src="/prescription/letterhead-vda.jpg" alt="तथास्तु ज्योतिषालय letterhead" className="block h-full w-full object-cover object-top" />
     </div>
   );
 }
 function Footer({ L }: { L: LabelFn }) {
   void L;
   return (
-    <div className="mx-auto w-full max-w-[1120px] overflow-hidden bg-white" style={{ aspectRatio: "1448 / 322" }}>
+    <div className="mx-auto w-full max-w-[1120px] overflow-hidden bg-white" style={{ aspectRatio: "1055 / 236" }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/prescription/pad-template.jpeg" alt="तथास्तु ज्योतिषालय services, contact and QR code" className="block h-full w-full object-cover object-bottom" />
+      <img src="/prescription/letterhead-vda.jpg" alt="तथास्तु ज्योतिषालय services, contact and QR code" className="block h-full w-full object-cover object-bottom" />
     </div>
   );
 }
@@ -405,12 +406,44 @@ export function PrescriptionPad() {
   // Coordinate-accurate PDF (matches the physical pad). One click = one PDF.
   const [pdfBusy, setPdfBusy] = useState<"digital" | "print" | null>(null);
 
+  /** Extra data for the full report PDF: planet table, D1/D9 (+ ticked vargas) charts, Vimshottari table. */
+  const buildReportExtras = (): Partial<PrescriptionPdfData> => {
+    const k = kundali as { ascendant?: string; ascendant_lon?: number; asc_rashi?: number; sign?: string; nakshatra?: string; charan?: number; planets?: (KPlanet & { name: string })[] } | null;
+    if (!k || !Array.isArray(k.planets) || k.planets.length === 0) return {};
+    const span = 360 / 27, padaSpan = 360 / 108;
+    const dm = (n: number) => `${Math.floor(n)}° ${String(Math.floor((n - Math.floor(n)) * 60)).padStart(2, "0")}'`;
+    const within = (lon: number) => ((lon % 30) + 30) % 30;
+    const pada = (lon: number) => Math.floor(((((lon % 360) + 360) % 360) % span) / padaSpan) + 1;
+    const ascLon = k.ascendant_lon ?? 0;
+    const planetTable = [
+      { name: "लग्न", sign: k.ascendant || "", degree: dm(within(ascLon)), nakshatra: "", house: 1 },
+      ...k.planets.map((p) => ({ name: p.name, sign: p.sign, degree: dm(within(p.lon)), nakshatra: `${p.nakshatra} (${pada(p.lon)})`, house: p.house })),
+    ];
+    const kin = { ascendant_lon: ascLon, planets: k.planets.map((p) => ({ name: p.name, abbr: p.abbr, color: p.color, lon: p.lon })) };
+    const codes: VargaCode[] = Array.from(new Set<VargaCode>([...PDF_ALWAYS, ...pdfVargas]));
+    const retroSet = new Set(k.planets.filter((p) => p.retro).map((p) => p.name));
+    const charts = codes.map((code) => {
+      const v = buildVargaChart(kin, code);
+      return {
+        title: `${v.title}`,
+        ascSign: v.ascSign,
+        planets: v.planets.map((p) => ({ name: p.name, abbr: p.abbr, house: p.house, degree: Math.floor(Number.parseInt(p.degree, 10) || 0), retro: code === "D1" && retroSet.has(p.name) })),
+      };
+    });
+    const f2 = (d: Date) => `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
+    const dashaTable = (fullDasha ?? []).map((md) => ({
+      lord: md.lord, from: f2(md.start), to: f2(md.end), years: Math.round((md.end.getTime() - md.start.getTime()) / (365.25 * 86400000)), current: md.status === "current",
+    }));
+    return { lagna: k.ascendant, moonSign: k.sign, nakshatra: k.nakshatra ? `${k.nakshatra}${k.charan ? ` (पाद ${k.charan})` : ""}` : undefined, planetTable, charts, dashaTable };
+  };
+
   const buildPdfData = useCallback((): PrescriptionPdfData => {
     return {
       patientName, mobile, gender,
       dob: fmtDMY(dob), tob, place,
       date: fmtDMY(ymdLocal(now)), astrologer,
       mahadasha, antardasha, pratyantar, dosha, yog,
+      ...buildReportExtras(),
       planets: kPlanets.map((p) => ({ name: p.name, abbr: p.abbr, house: p.house, degree: Math.floor(((p.lon % 30) + 30) % 30), retro: !!p.retro })),
       // SAME asc_rashi as the on-screen chart (kundali is the single source of
       // truth) — the PDF's house-number labels must never be recalculated separately.
@@ -439,7 +472,7 @@ export function PrescriptionPad() {
       },
       notes,
     };
-  }, [patientName, mobile, gender, dob, tob, place, now, astrologer, mahadasha, antardasha, pratyantar, dosha, yog, kPlanets, kundali, rows, gems, gemPrice, padSections, anushthanRows, L, notes]);
+  }, [patientName, mobile, gender, dob, tob, place, now, astrologer, mahadasha, antardasha, pratyantar, dosha, yog, kPlanets, kundali, rows, gems, gemPrice, padSections, anushthanRows, L, notes, pdfVargas, fullDasha]);
 
   /** तथास्तु ज्योतिषालय — ज्योतिष परामर्श - {PatientName}.pdf */
   const pdfFileName = useCallback(() => {
@@ -1028,7 +1061,7 @@ export function PrescriptionPad() {
       {view === "rx" && portal && createPortal(
         <div className="hidden print:block">
           <div className="relative mx-auto min-h-[297mm] w-[210mm] overflow-hidden bg-white text-[#222]">
-            <img src="/prescription/pad-template.jpeg" alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-fill" />
+            <img src="/prescription/letterhead-vda.jpg" alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-fill" />
             <div className="relative z-10 px-6 pt-[48mm] pb-[42mm] text-sm">
               <div className="grid grid-cols-3 gap-x-4 gap-y-1">
                 <p><b>ग्राहक:</b> {patientName}</p><p><b>मोबाइल:</b> {mobile}</p><p><b>लिंग:</b> {gender}</p>
