@@ -26,7 +26,7 @@ export const PAGE = {
   get widthPt() { return mm(this.widthMm); },
   get heightPt() { return mm(this.heightMm); },
   /** Vedic Divine Astro letterhead — drawn full-page behind every page of the PDF. */
-  backgroundImagePath: "/prescription/pad-template.jpeg",
+  backgroundImagePath: "/prescription/letterhead-vda.jpg",
 };
 
 /** Optional printer nudge applied to every field (mm). Leave 0 unless a test print is off. */
@@ -130,7 +130,7 @@ export const REMEDY_BLOCK = {
   blockGapMm: 4,
   bottomLimitMm: CONTENT.bottomMm,
   /** overflow pages carry the same letterhead, so they start under its header too. */
-  continuationTopMm: CONTENT.topMm + 4,
+  continuationTopMm: CONTENT.topMm,
   continuationBottomMm: CONTENT.bottomMm,
 };
 
