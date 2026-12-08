@@ -160,7 +160,6 @@ export async function generateReportPdf(doc: ReportDoc): Promise<Blob> {
     }
 
     if (b.type === "table") {
-      const n = b.cols.length;
       const raw = b.widths ?? b.cols.map(() => 1);
       const sum = raw.reduce((a, v) => a + v, 0);
       const widths = raw.map((w) => (w / sum) * contentW); // always exactly the content width
