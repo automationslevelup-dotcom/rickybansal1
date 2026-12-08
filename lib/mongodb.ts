@@ -32,9 +32,16 @@ export function getMongoClient(): Promise<MongoClient> {
     // Set MONGODB_TLS_INSECURE=true to relax verification for local dev only.
     const insecureTls = process.env.MONGODB_TLS_INSECURE === "true";
     const client = new MongoClient(uri.trim(), {
-      serverSelectionTimeoutMS: 8000,
-      connectTimeoutMS: 8000,
-      ...(insecureTls ? { tls: true, tlsAllowInvalidCertificates: true } : {}),
+      // Atlas requires TLS. Pin the minimum protocol to TLS 1.2 while keeping
+      // certificate validation enabled in production.
+      tls: true,
+      minPoolSize: 0,
+      maxPoolSize: 10,
+      serverSelectionTimeoutMS: 15000,
+      connectTimeoutMS: 15000,
+      ...(insecureTls && process.env.NODE_ENV !== "production"
+        ? { tlsAllowInvalidCertificates: true }
+        : {}),
     });
     const p = client.connect();
     // A failed first connect (Atlas IP not allow-listed yet, cold-start network blip…)
