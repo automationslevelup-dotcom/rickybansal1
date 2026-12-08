@@ -78,10 +78,14 @@ export async function drawCoverPage(doc: PDFDocument, page: PDFPage, font: PDFFo
   for (const para of A.paragraphs) {
     // glue = no space before this word (e.g. a full stop right after a bold run)
     const words: { t: string; b: boolean; glue: boolean }[] = [];
+    let prevEndsSpace = true; // start of paragraph
     para.split(/(\*\*[^*]+\*\*)/).forEach((seg) => {
+      if (!seg) return;
       const bold = seg.startsWith("**") && seg.endsWith("**") && seg.length > 4;
       const body = bold ? seg.slice(2, -2) : seg;
-      body.split(/\s+/).filter(Boolean).forEach((t, i) => words.push({ t, b: bold, glue: i === 0 && words.length > 0 && !/^\s/.test(body) }));
+      const startsSpace = /^\s/.test(body);
+      body.split(/\s+/).filter(Boolean).forEach((t, i) => words.push({ t, b: bold, glue: i === 0 && !startsSpace && !prevEndsSpace }));
+      prevEndsSpace = /\s$/.test(body);
     });
     let lineW = 0, line: { t: string; b: boolean; x: number }[] = [];
     const flush = () => {
